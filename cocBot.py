@@ -6,6 +6,8 @@ import os
 
 import pyautogui
 import pytesseract
+from PIL import Image
+import numpy as np
 
 pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 
@@ -17,9 +19,9 @@ keyboard.add_hotkey('s', stopApp)
 topScreen = (1017, 49)
 bottomScreen = (197, 657)
 folderName = 'cocScreenshots'
-
 GOLD_GOAL = 500000
 ELIXIR_GOAL = 500000
+DRAGON_AMOUNT = 9
 
 troops = {
     1: 'edrag',
@@ -44,19 +46,20 @@ slotsPositions = {
     10: (1620, 970),
 }
 
-def diffColor(pixel, targetColor, threshold=10):
+def diffColor(pixel, targetColor, tolerance=10):
     r, g, b = pixel
     tr, tg, tb = targetColor
-    return abs(r - tr) < threshold and abs(g - tg) < threshold and abs(b - tb) < threshold
+    return abs(r - tr) < tolerance and abs(g - tg) < tolerance and abs(b - tb) < tolerance
 
-def moveAndClick(x, y, duration=0):
+def moveAndClick(pos, duration=0):
+    x, y = pos
     pyautogui.moveTo(x, y, duration=duration)
     pyautogui.click()
 
 def clickAttack():
-    moveAndClick(100, 970)
-    moveAndClick(250, 750, duration=0.5)
-    moveAndClick(1610, 915, duration=0.5)
+    moveAndClick((100, 970))
+    moveAndClick((250, 750), duration=0.5)
+    moveAndClick((1610, 915), duration=0.5)
 
 def zoomOut():
     for _ in range(20):
@@ -74,7 +77,7 @@ def placeQueen(queenSlot):
     time.sleep(1)
     moveAndClick(slotsPositions[queenSlot])
     moveAndClick(random.choice([bottomScreen, topScreen]))
-    time.sleep(random.uniform(0.5, 1.5))
+    time.sleep(random.uniform(1, 2))
     moveAndClick(slotsPositions[queenSlot])
 
 def placeHeroes(siegeSlot, MPSlot, WSlot, RCSlot):
@@ -86,7 +89,7 @@ def placeHeroes(siegeSlot, MPSlot, WSlot, RCSlot):
         moveAndClick(slotsPositions[i])
         xCord = x1 + (x2 - x1) * t
         yCord = y1 + (y2 - y1) * t
-        moveAndClick(xCord, yCord)
+        moveAndClick((xCord, yCord))
         if i == RCSlot:
             time.sleep(random.uniform(0.5, 1.5))
             moveAndClick(slotsPositions[i])
@@ -99,27 +102,28 @@ def placeDragons(dragonSlot, queenSlot):
     
     moveAndClick(bottomScreen)
     time.sleep(random.uniform(0.5, 1))
-    moveAndClick(topScreen)
+    moveAndClick((x2+100, y2+100))
     
     placeQueen(queenSlot)
     time.sleep(random.uniform(15, 20))
     moveAndClick(slotsPositions[dragonSlot])
     
     t=0.3
-    for i in range(9):
+    interval = round(0.4/DRAGON_AMOUNT, 4)
+    for i in range(DRAGON_AMOUNT):
         xCord = x1 + (x2 - x1) * t
         yCord = y1 + (y2 - y1) * t
-        moveAndClick(xCord, yCord)
-        t+=0.05
+        moveAndClick((xCord, yCord), duration=random.uniform(0.01, 0.25))
+        t+=interval
 
 def placeSpell(slot):
     moveAndClick(slotsPositions[slot])
-    moveAndClick(693, 631)
-    moveAndClick(877, 476)
-    moveAndClick(1043, 345)
+    moveAndClick((693, 631))
+    moveAndClick((877, 476))
+    moveAndClick((1043, 345))
     time.sleep(random.uniform(5,10))
-    moveAndClick(914, 644)
-    moveAndClick(1043, 521)
+    moveAndClick((914, 644))
+    moveAndClick((1043, 521))
 
 def waitForBaseToLoad():
     lightRed = (245, 94, 94)
@@ -150,19 +154,33 @@ def waitForBaseToLoad():
             return True
         time.sleep(0.25)
 
+def filterImageForOCR(img, color, tolerance=10):
+    img = img.resize((img.width*2, img.height*2))
+    hexColor = color.lstrip('#')
+    r, g, b = tuple(int(hexColor[i:i+2], 16) for i in (0, 2, 4))
+    img_array = np.array(img.convert('RGB'))
+    lower = np.array([r-tolerance, g-tolerance, b-tolerance])
+    upper = np.array([r+tolerance, g+tolerance, b+tolerance])
+    mask = ((img_array[:,:,0] >= lower[0]) & (img_array[:,:,0] <= upper[0]) &
+            (img_array[:,:,1] >= lower[1]) & (img_array[:,:,1] <= upper[1]) &
+            (img_array[:,:,2] >= lower[2]) & (img_array[:,:,2] <= upper[2]))
+    result_array = np.zeros_like(img_array)
+    result_array[mask] = [255, 255, 255]
+    return Image.fromarray(result_array)
+
 def findBaseWithEnoughLoot(goldThreshold, elixirThreshold):
-    goldRegion    = (75, 123, 220-75, 160-123)
-    elixirRegion  = (75, 170, 220-75, 206-170)
+    goldRegion   = (75, 123, 220-75, 160-123)
+    elixirRegion = (75, 170, 220-75, 206-170)
     while True:
         waitForBaseToLoad()
-        goldImg = pyautogui.screenshot(region=goldRegion)
-        elixirImg = pyautogui.screenshot(region=elixirRegion)
-        goldImg = goldImg.resize((goldImg.width * 2, goldImg.height * 2))
-        elixirImg = elixirImg.resize((elixirImg.width * 2, elixirImg.height * 2))
+        rawGoldImg = pyautogui.screenshot(region=goldRegion)
+        rawElixirImg = pyautogui.screenshot(region=elixirRegion)
+        goldImg = filterImageForOCR(rawGoldImg, '#fefacc')
+        elixirImg = filterImageForOCR(rawElixirImg, '#ffe7fc')
 
-        goldText = pytesseract.image_to_string(goldImg)
-        elixirText = pytesseract.image_to_string(elixirImg)
-
+        setting = r'--psm 7 -c tessedit_char_whitelist=0123456789'
+        goldText = pytesseract.image_to_string(goldImg, config=setting)
+        elixirText = pytesseract.image_to_string(elixirImg, config=setting)
         goldText = ''.join(filter(str.isdigit, goldText))
         elixirText = ''.join(filter(str.isdigit, elixirText))
 
@@ -172,13 +190,14 @@ def findBaseWithEnoughLoot(goldThreshold, elixirThreshold):
         except Exception as e:
             goldAmount = -1
         
-        if goldAmount >= goldThreshold and elixirAmount >= elixirThreshold:
+        if (goldAmount >= goldThreshold and elixirAmount >= elixirThreshold and
+            goldAmount <= 3000000 and elixirAmount <= 3000000):
             print(f"Botín suficiente: ({goldAmount}, {elixirAmount}) Iniciando ataque...")
             return
         else:
             print("Botín insuficiente, buscando otra base...")
             time.sleep(random.uniform(0.1, 1))
-            moveAndClick(1779, 761)
+            moveAndClick((1779, 761))
 
 def waitForAttackToFinish():
     while True:
@@ -197,15 +216,14 @@ def waitForAttackToFinish():
             img = pyautogui.screenshot()
             img.save(os.path.join(folderName, f'attack_{int(time.time())}.jpg'))
             return
-        print("Not finished yet...")
         time.sleep(5)
 
 def goHome():
-    moveAndClick(960, 920)
+    moveAndClick((960, 920))
     time.sleep(5)
 
 def main():
-    time.sleep(5)
+    time.sleep(3)
     while True:
         print("Starting attack...")
         clickAttack()
