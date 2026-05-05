@@ -1,0 +1,6 @@
+# ignore the screenshots folder
+/cocScreenshots
+
+# Ignore the attack images
+*.png
+*.jpg
